@@ -113,5 +113,6 @@
     "custom_components/ha_mcp_tools/websocket_api/visibility.py": "580936bcd2e91c7ccbcf71df1b65b474f1b5fe0162d30cc6dd6c7117be08357e",
     "custom_components/ha_mcp_tools/yaml_confirmation.py": "790f71bce943203cfb27a78ebb2cd64cc2ba80739c910d3db47c1cb47957a0f3",
     "custom_components/ha_mcp_tools/yaml_rt.py": "988408e108d1a6f89e7703d00d8757e36b774e5d449e86148a28efe295539678"
-  }
+  },
+  "component_base_commit": "10a2c2c534a3d669cafa36250a27efd7fa9e1401"
 }
