@@ -17,13 +17,8 @@ import re
 
 DOMAIN = "ha_mcp_tools"
 
-# Component version: the server version this release shares, stamped together
-# with ``manifest.json``'s ``version`` and its ``ha-mcp`` pin by semantic-release
-# (``version_variables`` in pyproject.toml). ``ha_mcp_tools/info`` reports it so
-# the server can display/debug the running component build. Capability
-# negotiation — not this version — gates each WS command (see
-# ``websocket_api.constants.CAPABILITIES``).
-COMPONENT_VERSION = "9.0.0"
+# Personal HACS version. The manifest independently pins the upstream server.
+COMPONENT_VERSION = "9.0.0.1"
 
 # Config-entry discriminator (``entry.data[CONF_ENTRY_TYPE]``). A missing value
 # means "tools" so the pre-existing services entry keeps working across the
