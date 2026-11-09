@@ -123,5 +123,6 @@
     "custom_components/ha_mcp_tools/yaml_find.py": "bde0b36d22dd105a65020595bd17929f7ce0c272f964955f7ba4be5a2774b314",
     "custom_components/ha_mcp_tools/yaml_rt.py": "d9e476428dbeaa4cd87b8362adf5321a21555d6b777432be2b91124e57a50d82"
   },
-  "previous_local_candidate_commit": "566669930de121861beb01bdc3323b874357991a"
+  "previous_local_candidate_commit": "566669930de121861beb01bdc3323b874357991a",
+  "component_base_commit": "04ff43a7fd9eac83be554a14025a615376939f40"
 }
