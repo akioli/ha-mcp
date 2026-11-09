@@ -34,5 +34,5 @@
         "voluptuous-openapi>=0.4.1",
         "ha-mcp==9.1.2"
     ],
-    "version": "9.1.2"
+    "version": "9.1.2.1"
 }
