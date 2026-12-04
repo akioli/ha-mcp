@@ -10,12 +10,14 @@ import difflib
 import errno
 import fnmatch
 import hashlib
+import json
 import logging
 import os
 import posixpath
 import re
 import secrets
 import shutil
+from collections import Counter
 from collections.abc import Callable, Coroutine
 from datetime import datetime
 from io import StringIO
@@ -486,35 +488,23 @@ def _unified_diff(before: str, after: str, rel_path: str, max_lines: int = 200) 
     return "".join(lines)
 
 
-def _confirm_token(normalized: str, new_content: str) -> str:
-    """Stateless confirm token: hash of target path + exact bytes to write.
-
-    Re-derived on the confirm call from CURRENT disk state, so any change
-    to the file between preview and confirm invalidates the token
-    (optimistic locking, same philosophy as utils/config_hash.py).
-    """
-    return hashlib.sha256(f"{normalized}\n{new_content}".encode()).hexdigest()[:16]
-
-
 def _count_reindented_lines(diff_text: str) -> int:
-    """Count untouched lines that only changed leading whitespace.
-
-    A ``-``/``+`` pair whose stripped bodies match is a pure re-indent —
-    collateral from normalizing a mixed-style file to one sequence style
-    (ruamel supports a single style per dump). Multiset matching so
-    repeated identical lines don't over-count.
-    """
-    removed: dict[str, int] = {}
-    added: dict[str, int] = {}
+    """Count untouched lines that changed whitespace, excluding newline-only pairs."""
+    removed_bodies: Counter[str] = Counter()
+    added_bodies: Counter[str] = Counter()
     for line in diff_text.splitlines():
         if line.startswith("---") or line.startswith("+++"):
             continue
         if line.startswith("-"):
-            body = line[1:]
-            removed[body.strip()] = removed.get(body.strip(), 0) + 1
+            removed_bodies[line[1:]] += 1
         elif line.startswith("+"):
-            body = line[1:]
-            added[body.strip()] = added.get(body.strip(), 0) + 1
+            added_bodies[line[1:]] += 1
+    # splitlines removes line endings. Cancel identical bodies before comparing
+    # indentation so a CRLF-to-LF change is not reported as mixed sequence style.
+    removed = Counter(
+        body.strip() for body in (removed_bodies - added_bodies).elements()
+    )
+    added = Counter(body.strip() for body in (added_bodies - removed_bodies).elements())
     return sum(min(n, added.get(key, 0)) for key, n in removed.items() if key)
 
 
@@ -1697,7 +1687,9 @@ async def _load_edit_target_data(
     # Read existing file content (or start with empty dict)
     target_exists = await hass.async_add_executor_job(target_file.exists)
     if target_exists:
-        raw_content = await hass.async_add_executor_job(target_file.read_text)
+        raw_content = await hass.async_add_executor_job(
+            lambda: target_file.read_text(newline="")
+        )
         try:
             data = await hass.async_add_executor_job(
                 lambda: make_yaml().load(StringIO(raw_content)) or {}
@@ -1960,6 +1952,7 @@ async def _serialize_and_validate_edit(
 def _maybe_build_confirm_preview(
     call: ServiceCall,
     normalized: str,
+    raw_content: str,
     new_content: str,
     rel_path: str,
     action: str,
@@ -1970,7 +1963,9 @@ def _maybe_build_confirm_preview(
     """Return a preview response when confirmation is required but unconfirmed."""
     require_confirm = bool(call.data.get("require_confirm", False))
     supplied_token = call.data.get("confirm_token")
-    expected_token = _confirm_token(normalized, new_content)
+    # Replacing/removing a key can hide source edits in the proposed result.
+    payload = json.dumps([normalized, raw_content, new_content])
+    expected_token = hashlib.sha256(payload.encode()).hexdigest()[:16]
     if not (require_confirm and supplied_token != expected_token):
         return None
     preview: dict[str, Any] = {
@@ -2067,6 +2062,7 @@ async def _apply_yaml_key_edit(
         preview = _maybe_build_confirm_preview(
             call,
             normalized,
+            raw_content,
             new_content,
             rel_path,
             action,

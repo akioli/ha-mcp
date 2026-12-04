@@ -20,11 +20,13 @@ The service runs on a real ``hass`` whose config directory is the test's
 from io import StringIO
 from pathlib import Path
 from typing import Any
+from unittest.mock import AsyncMock
 
 import pytest
 from homeassistant.core import HomeAssistant
 from ruamel.yaml import YAML
 
+from custom_components import ha_mcp_tools
 from custom_components.ha_mcp_tools import (
     CALLER_TOKEN_FIELD,
     SERVICE_GET_CALLER_TOKEN,
@@ -270,6 +272,84 @@ class TestConfirmFlow:
         assert result["confirm_token"] != preview["confirm_token"]
         assert "monthly_bill_ac" not in cfg.read_text()
 
+    @pytest.mark.parametrize(
+        ("action", "change"),
+        [
+            ("replace", "value"),
+            ("remove", "value"),
+            ("replace", "comment"),
+            ("remove", "comment"),
+            ("replace", "lf_to_crlf"),
+            ("replace", "crlf_to_lf"),
+        ],
+    )
+    async def test_change_hidden_by_proposed_output_requires_a_fresh_review(
+        self,
+        edit_yaml: EditYaml,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        action: str,
+        change: str,
+    ) -> None:
+        """Replacement/removal and newline decoding must not hide intervening edits."""
+        check = AsyncMock(wraps=ha_mcp_tools.async_check_ha_config_file)
+        reload = AsyncMock(wraps=ha_mcp_tools.reload_after_edit)
+        monkeypatch.setattr(ha_mcp_tools, "async_check_ha_config_file", check)
+        monkeypatch.setattr(ha_mcp_tools, "reload_after_edit", reload)
+        (tmp_path / "configuration.yaml").write_text("")
+        target = tmp_path / "themes" / "confirmation.yaml"
+        target.parent.mkdir(exist_ok=True)
+        original = b"Confirmation Probe:\n  marker: original\n"
+        if change == "crlf_to_lf":
+            original = original.replace(b"\n", b"\r\n")
+        target.write_bytes(original)
+        request = {
+            "file": "themes/confirmation.yaml",
+            "yaml_path": "Confirmation Probe",
+            "action": action,
+            "require_confirm": True,
+        }
+        if action == "replace":
+            request["content"] = "marker: requested\n"
+        preview = await edit_yaml(request)
+        assert preview["written"] is False, preview
+        assert target.read_bytes() == original
+
+        if change == "value":
+            changed = original.replace(b"original", b"intervening")
+        elif change == "comment":
+            changed = original.replace(b"original", b"original # intervening")
+        elif change == "lf_to_crlf":
+            changed = original.replace(b"\n", b"\r\n")
+        else:
+            changed = original.replace(b"\r\n", b"\n")
+        target.write_bytes(changed)
+        stale = await edit_yaml({**request, "confirm_token": preview["confirm_token"]})
+
+        assert stale["success"] is True, stale
+        assert stale["preview"] is True, stale
+        assert stale["written"] is False
+        assert stale["confirm_token_mismatch"] is True
+        assert stale["confirm_token"] != preview["confirm_token"]
+        assert stale["diff"]
+        assert target.read_bytes() == changed
+        check.assert_not_awaited()
+        reload.assert_not_awaited()
+        assert not any(
+            "re-indented" in warning for warning in stale.get("warnings", [])
+        )
+
+        fresh = await edit_yaml({**request, "confirm_token": stale["confirm_token"]})
+        assert fresh["written"] is True, fresh
+        assert fresh["config_check"] == "ok", fresh
+        check.assert_awaited_once()
+        reload.assert_awaited_once()
+        written = target.read_text()
+        if action == "replace":
+            assert "marker: requested" in written
+        else:
+            assert "Confirmation Probe" not in written
+
     async def test_absent_flag_keeps_single_call_behavior(
         self, tmp_path: Path, edit_yaml: EditYaml
     ) -> None:
@@ -338,11 +418,12 @@ sensor:
 
 
 class TestMixedStyleReindent:
+    @pytest.mark.parametrize("newline", ["\n", "\r\n"])
     async def test_mixed_style_add_warns_about_reindent(
-        self, tmp_path: Path, edit_yaml: EditYaml
+        self, tmp_path: Path, edit_yaml: EditYaml, newline: str
     ) -> None:
         cfg = tmp_path / "configuration.yaml"
-        cfg.write_text(MIXED_STYLE_CONFIG)
+        cfg.write_bytes(MIXED_STYLE_CONFIG.replace("\n", newline).encode())
 
         result = await edit_yaml(ADD_UTILITY_METER)
 

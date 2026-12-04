@@ -1524,39 +1524,6 @@ class TestYamlConfirmFlow:
     repeated with that token.
     """
 
-    async def test_preview_then_confirm(self, mcp_client_with_yaml_config):
-        """First call previews (writes nothing); repeating with the token writes."""
-        mcp_client = mcp_client_with_yaml_config
-        fname = f"packages/confirm_{uuid.uuid4().hex[:8]}.yaml"
-        args = {
-            "file": fname,
-            "action": "add",
-            "yaml_path": "command_line",
-            "content": (
-                '- sensor:\n    name: e2e_confirm_probe\n    command: "echo 1"\n'
-            ),
-        }
-        async with MCPAssertions(mcp_client) as mcp:
-            preview = await mcp.call_tool_success(TOOL_NAME, args)
-            assert preview["preview"] is True, preview
-            assert preview["written"] is False, preview
-            assert "+command_line:" in preview["diff"], preview
-            assert preview["confirm_token"], preview
-
-            # The preview must not have touched disk (asserting NOT-success is
-            # robust whether the read fails because the file is missing or
-            # because ha_read_file isn't functional for packages).
-            read = await safe_call_tool(mcp_client, READ_TOOL, {"path": fname})
-            assert not read.get("success", False), (
-                f"preview must not write the file: {read}"
-            )
-
-            done = await mcp.call_tool_success(
-                TOOL_NAME, {**args, "confirm_token": preview["confirm_token"]}
-            )
-            assert done["written"] is True, done
-            assert "+command_line:" in done["diff"], done
-
     async def test_wrong_token_re_previews(self, mcp_client_with_yaml_config):
         """A bogus confirm_token re-previews (mismatch flagged) and writes nothing."""
         mcp_client = mcp_client_with_yaml_config
